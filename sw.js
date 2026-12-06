@@ -1,6 +1,6 @@
 // Ma Pile service worker: the app shell opens offline, photos are kept once seen.
 // Bump VERSION on every release so phones pick up the new files.
-const VERSION = 'v23';
+const VERSION = 'v24';
 const SHELL = `mapile-shell-${VERSION}`;
 const RUNTIME = 'mapile-runtime';
 const PHOTOS = 'mapile-photos';
@@ -59,7 +59,8 @@ async function cacheFirst(req, name){
 async function networkFirst(req, name){
   const cache = await caches.open(name);
   try {
-    const res = await fetch(req);
+    // no-cache: ask the server every time, so a new version is never hidden by the browser's 10-minute cache.
+    const res = await fetch(req, { cache: 'no-cache' });
     if (res.ok) cache.put(req, res.clone());
     return res;
   } catch (err) {

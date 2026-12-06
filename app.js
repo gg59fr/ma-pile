@@ -1703,7 +1703,7 @@ async function bookLookup(q, isbn){
     return rows;
   };
   // All sources at once: Google's editions first when it answers, then Open Library and the BnF side by side.
-  const [g, o, b] = await Promise.all([google(isbn ? '' : 'fr').catch(() => []), ol().catch(() => []), bnf().catch(() => [])]);
+  const [g, o, b] = await Promise.all([google(isbn ? '' : 'fr').catch(() => []), Promise.race([ol(), new Promise(r => setTimeout(() => r([]), 7000))]).catch(() => []), bnf().catch(() => [])]);
   let rows = g.slice();
   for (let n = 0; n < Math.max(o.length, b.length); n++) { if (o[n]) rows.push(o[n]); if (b[n]) rows.push(b[n]); }
   if (!rows.length && !isbn) rows = await google('').catch(() => []);
@@ -1715,7 +1715,10 @@ async function bookLookup(q, isbn){
     const prev = seen.get(key);
     if (!prev || (!prev.cover && r.cover)) seen.set(key, prev && !r.cover ? prev : { ...r, pages: r.pages || (prev && prev.pages) || null });
   }
-  return [...seen.values()].slice(0, 20);
+  // Exact title first, then titles that start with the search, then titles containing every word; the sources' order otherwise.
+  const nq = normT(clean), words = nq.split(' ').filter(w => w.length > 1);
+  const rank = r => { const t = normT(r.title); return isbn ? 0 : t === nq ? 0 : t.startsWith(nq) ? 1 : words.every(w => t.includes(w)) ? 2 : 3; };
+  return [...seen.values()].map((r, n) => [rank(r), n, r]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]).slice(0, 20);
 }
 function adMine(type, keyOf){ return new Map(state.items.filter(i => i.type === type || (type === 'livre' && i.type === 'bd')).map(i => [keyOf(i), i])); }
 function adPill(it){ return `<button type="button" class="pill-btn ${it.owned ? 'own' : ''}" data-open="${esc(it.id)}">${it.owned ? 'Dans ma collection' : it.status === 'cadeau' ? 'Liste cadeaux' : STATUS[it.status] || 'En envie'}</button>`; }
