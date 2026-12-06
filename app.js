@@ -11,6 +11,15 @@ const TYPES = {
   lego:{label:'Lego',plural:'Lego',c:'var(--c-lego)',t:'var(--cover-light)',shape:'box'},
   objet:{label:'Objet',plural:'Objets',c:'var(--c-objet)',t:'var(--cover-light)',shape:'box'}
 };
+// Searching your own lists ignores case, accents and punctuation ("bohe" finds "Bohème", "oeuvre" finds "Œuvre"),
+// and every word typed must appear somewhere, in any order ("rail aventuriers").
+const fold = s => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/œ/gi, 'oe').replace(/æ/gi, 'ae').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+function matchesSearch(i, q){
+  const words = fold(q).split(' ').filter(Boolean); if (!words.length) return true;
+  const x = i.extra || {};
+  const hay = fold([i.title, i.creator, i.detail, i.note, i.publisher, x.set, x.publisher, x.site].join(' '));
+  return words.every(w => hay.includes(w));
+}
 const STATUS = {pile:'À acheter',cadeau:'Liste cadeaux',collection:'Ma collection',parti:'Plus à moi',termine:'Terminé',telecharge:'Téléchargé',achete:'Acheté',abandonne:'Abandonné'};
 const SHELVES = ['termine','telecharge','abandonne'];
 const COND = {boite:'En boîte', construit:'Construit', demonte:'Démonté'};
@@ -177,9 +186,9 @@ function renderCollection(){
   const chips = [['all', 'Tout', owned.length], ...['lego', 'jeu', 'livre', 'bd', 'objet'].map(k => [k, TYPES[k].plural, n(k)])];
   if (gone.length) chips.push(['parti', 'Plus à moi', gone.length]);
   $('colChips').innerHTML = chips.map(([k, l, c]) => `<button type="button" class="chip" data-cfilter="${k}" aria-pressed="${state.colFilter === k}">${l} ${c}</button>`).join('');
-  const q = state.cq.trim().toLowerCase();
+  const q = state.cq;
   const base = state.colFilter === 'parti' ? gone : owned.filter(i => state.colFilter === 'all' || i.type === state.colFilter);
-  const list = base.filter(i => !q || [i.title, i.creator, i.detail, i.note].join(' ').toLowerCase().includes(q))
+  const list = base.filter(i => matchesSearch(i, q))
     .sort((a, b) => (b.ownedAt || b.createdAt || 0) - (a.ownedAt || a.createdAt || 0));
   const grid = $('colGrid');
   if (!state.ready) { grid.innerHTML = ''; return; }
@@ -205,9 +214,8 @@ function renderPile(){
   const counts = {all: pile.length}; for (const k in TYPES) counts[k] = pile.filter(i => i.type === k).length;
   $('chips').innerHTML = [['all','Tout'], ...Object.keys(TYPES).map(k => [k, TYPES[k].plural])]
     .map(([k, l]) => `<button type="button" class="chip" data-filter="${k}" aria-pressed="${state.filter === k}">${l} ${counts[k]}</button>`).join('');
-  const q = state.q.trim().toLowerCase();
-  const list = pile.filter(i => (state.filter === 'all' || i.type === state.filter) &&
-      (!q || [i.title, i.creator, i.detail, i.note].join(' ').toLowerCase().includes(q)))
+  const q = state.q;
+  const list = pile.filter(i => (state.filter === 'all' || i.type === state.filter) && matchesSearch(i, q))
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   const grid = $('pileGrid');
   if (!state.ready) { grid.innerHTML = ''; return; }
@@ -1640,7 +1648,7 @@ async function addSearch(){
 async function legoLookup(q){
   let query = sb.from('lego_sets').select(LEGO_COLS);
   if (/^\d{3,7}(-\d+)?$/.test(q)) query = query.eq('num', q.split('-')[0]).order('set_num').limit(10);
-  else query = query.ilike('name', `%${q.replace(/[%_]/g, ' ')}%`).gt('pieces', 0).order('year', {ascending: false}).limit(30);
+  else query = query.ilike('name', `%${q.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[%_]/g, ' ')}%`).gt('pieces', 0).order('year', {ascending: false}).limit(30);
   const { data, error } = await query; return error ? [] : data || [];
 }
 async function gameLookup(q){
