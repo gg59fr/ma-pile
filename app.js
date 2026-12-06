@@ -1195,6 +1195,28 @@ $('addMenu').addEventListener('click', e => {
 document.addEventListener('pointerdown', e => { if (!$('addMenu').hidden && !e.target.closest('#addMenu, #fab')) setMenu(false); });
 $('cam').onchange = $('lib').onchange = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) onPhoto(f); };
 $('q').oninput = e => { state.q = e.target.value; renderPile(); };
+// Every search field gets a ✕ that empties it in one touch, shown only when there is something to clear.
+// Fields added later (sheets) get theirs as soon as they appear.
+const CLR = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+function addClear(root){
+  root.querySelectorAll('.search input:not([data-clr])').forEach(inp => {
+    inp.dataset.clr = '1';
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'clr'; b.innerHTML = CLR; b.hidden = !inp.value;
+    b.setAttribute('aria-label', 'Effacer la recherche');
+    inp.after(b);
+  });
+}
+document.addEventListener('input', e => { const b = e.target.closest('.search') && e.target.nextElementSibling; if (b && b.classList.contains('clr')) b.hidden = !e.target.value; });
+document.addEventListener('click', e => {
+  const b = e.target.closest('.search .clr'); if (!b) return;
+  const inp = b.previousElementSibling;
+  inp.value = ''; b.hidden = true;
+  inp.dispatchEvent(new Event('input', { bubbles: true }));
+  inp.focus();
+});
+addClear(document);
+new MutationObserver(() => addClear(document)).observe(document.body, { childList: true, subtree: true });
 $('cq').oninput = e => { state.cq = e.target.value; renderCollection(); };
 $('sheetWrap').addEventListener('click', e => { if (e.target === $('sheetWrap')) closeSheet(); });
 $('sheet').addEventListener('change', e => { if (e.target.id === 'fDetail' && state.openId) { const it = find(state.openId); if (it && it.type === 'lego') { flushSave(); legoEnrich(state.openId); } } });

@@ -378,3 +378,11 @@ button.pub-tog{cursor:pointer}
 .ad-sec .link{align-self:flex-start;padding:4px 0}
 .ad-add{min-height:40px;padding:0 14px;font-size:14px}
 .ad-manual{align-self:stretch;justify-content:center}
+
+/* Clear button in search fields (replaces the browser's own, which iPhone only shows while typing) */
+.search input::-webkit-search-cancel-button,.search input::-webkit-search-decoration{-webkit-appearance:none;appearance:none}
+.search{position:relative}
+.search .clr{flex:none;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;margin-right:-8px;padding:0;border:0;border-radius:50%;background:var(--line);color:var(--surface);cursor:pointer}
+.search .clr svg{display:block}
+.search .clr:active{transform:scale(.92)}
+.search .clr[hidden]{display:none}
