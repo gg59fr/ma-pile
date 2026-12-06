@@ -1671,9 +1671,41 @@ async function bookLookup(q, isbn){
       cover: x.cover_i ? `https://covers.openlibrary.org/b/id/${x.cover_i}-M.jpg` : null,
       comic: /comic|graphic novel|bande dessin|manga/i.test((x.subject || []).slice(0, 20).join(' ')), from: 'openlibrary' }));
   };
-  // Both sources at once: Google's editions first when it answers, Open Library's otherwise or in addition.
-  const [g, o] = await Promise.all([google(isbn ? '' : 'fr').catch(() => []), ol().catch(() => [])]);
-  let rows = g.concat(o);
+  // BnF catalogue: every French book and comic (legal deposit), fast and reliable. No cover there:
+  // Google's cover by ISBN is kept only when it is a real one (its "no image" placeholder is 128 x 170).
+  const bnf = async () => {
+    const cq = clean.replace(/"/g, ' ');
+    const q = (isbn ? `bib.isbn all "${cq}"` : `bib.title all "${cq}" and bib.doctype any "a" and bib.language any "fre"`);
+    const xml = await fetchWithRetry('https://catalogue.bnf.fr/api/SRU?' + new URLSearchParams({version: '1.2', operation: 'searchRetrieve', query: q, recordSchema: 'dublincore', maximumRecords: '20'}), 'text', 1);
+    const doc = new DOMParser().parseFromString(xml, 'application/xml'), DC = 'http://purl.org/dc/elements/1.1/';
+    const person = s => { const m = s.replace(/\s*\([^)]*\)/g, '').replace(/\.\s*[^.]*$/, '').trim().split(/,\s*/); return m.length > 1 ? m[1] + ' ' + m[0] : m[0]; };
+    const rows = [...doc.getElementsByTagNameNS('*', 'recordData')].map(rec => {
+      const g = tag => [...rec.getElementsByTagNameNS(DC, tag)].map(e => (e.textContent || '').trim());
+      const full = g('title')[0] || '', [left, right = ''] = full.split(' / ');
+      const tome = (right.match(/\.\s+(\d+\s*,\s*[^;/]+)$/) || [])[1];
+      const title = (left + (tome ? '. ' + tome : '')).replace(/\s+/g, ' ').trim().slice(0, 90);
+      const ids = g('identifier').concat(g('description')).join(' ');
+      const i = (ids.match(/97[89]\d{10}/) || ids.match(/ISBN\s+([\dX-]{10,17})/i) || [])[0];
+      const isbnF = i ? i.replace(/^ISBN\s+/i, '').replace(/-/g, '') : null;
+      const roles = g('creator').concat(g('contributor')).join(' ');
+      return { title, authors: g('creator').concat(g('contributor')).map(person).filter(Boolean).slice(0, 2),
+        year: +((g('date').join(' ').match(/\d{4}/) || [])[0]) || null,
+        pages: Math.max(0, ...g('format').flatMap(f => [...f.matchAll(/(\d{2,4})\s*p\./g)].map(m => +m[1]))) || null,
+        publisher: (g('publisher')[0] || '').replace(/\s*\([^)]*\)\s*$/, '').replace(/^Éd\.\s*/, '') || null, isbn: isbnF,
+        cover: isbnF ? `https://books.google.com/books/content?vid=ISBN${isbnF}&printsec=frontcover&img=1&zoom=1` : null,
+        comic: /sc[ée]nario|dessin|roman graphique|bande dessin|manga|Illustrateur|Dessinateur|Coloriste/i.test(right + ' ' + roles + ' ' + g('subject').join(' ')),
+        from: 'googlebooks' };
+    }).filter(r => r.title);
+    const real = url => new Promise(res => { const im = new Image(), t = setTimeout(() => res(false), 5000);
+      im.onload = () => { clearTimeout(t); res(!(im.naturalWidth === 128 && im.naturalHeight === 170)); };
+      im.onerror = () => { clearTimeout(t); res(false); }; im.src = url; });
+    await Promise.all(rows.map(async r => { if (r.cover && !(await real(r.cover))) r.cover = null; }));
+    return rows;
+  };
+  // All sources at once: Google's editions first when it answers, then Open Library and the BnF side by side.
+  const [g, o, b] = await Promise.all([google(isbn ? '' : 'fr').catch(() => []), ol().catch(() => []), bnf().catch(() => [])]);
+  let rows = g.slice();
+  for (let n = 0; n < Math.max(o.length, b.length); n++) { if (o[n]) rows.push(o[n]); if (b[n]) rows.push(b[n]); }
   if (!rows.length && !isbn) rows = await google('').catch(() => []);
   // One line per book: the same title and author come back once per edition; keep the one with a cover.
   const seen = new Map();
@@ -1683,7 +1715,7 @@ async function bookLookup(q, isbn){
     const prev = seen.get(key);
     if (!prev || (!prev.cover && r.cover)) seen.set(key, prev && !r.cover ? prev : { ...r, pages: r.pages || (prev && prev.pages) || null });
   }
-  return [...seen.values()].slice(0, 12);
+  return [...seen.values()].slice(0, 20);
 }
 function adMine(type, keyOf){ return new Map(state.items.filter(i => i.type === type || (type === 'livre' && i.type === 'bd')).map(i => [keyOf(i), i])); }
 function adPill(it){ return `<button type="button" class="pill-btn ${it.owned ? 'own' : ''}" data-open="${esc(it.id)}">${it.owned ? 'Dans ma collection' : it.status === 'cadeau' ? 'Liste cadeaux' : STATUS[it.status] || 'En envie'}</button>`; }
