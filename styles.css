@@ -386,3 +386,66 @@ button.pub-tog{cursor:pointer}
 .search .clr svg{display:block}
 .search .clr:active{transform:scale(.92)}
 .search .clr[hidden]{display:none}
+
+/* 1. Whole pictures for wide or square boxes, on a soft tint of the type's colour */
+.cover.photo.fit{background:color-mix(in srgb,var(--c) 22%,var(--surface))}
+.cover.photo.fit img{object-fit:contain;padding:8px}
+.cover.photo.fit .tag{z-index:1}
+
+/* 2. Collection tools: sort and grid/list switch; compact list */
+.tools{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:-4px}
+.sortsel{position:relative;display:flex;align-items:center;gap:6px;min-width:0;color:var(--muted)}
+.sortsel select{appearance:none;-webkit-appearance:none;border:none;background:none;font:inherit;font-size:14px;font-weight:700;color:var(--ink);padding:8px 18px 8px 0;min-width:0;cursor:pointer;
+  background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:right 6px center,right 1px center;background-size:5px 5px;background-repeat:no-repeat}
+.viewtog{display:flex;border:2px solid var(--line);border-radius:12px;overflow:hidden;flex:none}
+.viewtog button{display:flex;align-items:center;justify-content:center;width:44px;height:38px;border:none;background:var(--surface);color:var(--ink);cursor:pointer}
+.viewtog button+button{border-left:2px solid var(--line)}
+.viewtog button[aria-pressed="true"]{background:var(--ink);color:var(--surface)}
+.clist{display:flex;flex-direction:column;gap:6px}
+.crow{display:flex;align-items:center;gap:12px;width:100%;padding:6px 10px 6px 6px;border:2px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);text-align:left;font:inherit;cursor:pointer;min-width:0}
+.crow .mini{flex:none;width:38px;height:48px;border:2px solid var(--line);border-radius:5px;background-color:var(--c);overflow:hidden}
+.crow .mini img{width:100%;height:100%;object-fit:cover;display:block}
+.crow .mini.fit{background:color-mix(in srgb,var(--c) 22%,var(--surface))}
+.crow .mini.fit img{object-fit:contain}
+.crow .meta{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.crow .t{font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crow .w{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crow .badge{flex:none;max-width:42%;padding:3px 9px;border:2px solid var(--line);border-radius:999px;background:var(--bg);font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crow .badge.hot{background:var(--sun);color:var(--on-sun)}
+
+/* 3. Sheet: read first, edit on demand */
+.facts{list-style:none;margin:-4px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.facts li{padding:4px 10px;border:2px solid var(--line);border-radius:999px;background:var(--surface);font-size:13px;font-weight:600}
+.view{display:flex;flex-direction:column;gap:10px}
+.v-line{margin:0;font-size:15px}
+.v-lbl{display:inline-block;min-width:92px;font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.view .d-link{align-self:flex-start;min-height:44px;display:inline-flex;align-items:center;text-decoration:none;color:var(--ink)}
+.editbtn{align-self:stretch;justify-content:center;gap:8px}
+.sform{display:flex;flex-direction:column;gap:16px;padding:16px 0 4px;border-top:2px dashed var(--line)}
+.sform[hidden]{display:none}
+.srcinfo{font-size:13px;color:var(--muted)}
+.srcinfo summary{cursor:pointer;font-weight:600;padding:4px 0;list-style-position:inside}
+.srcinfo .idline{margin:6px 0 0}
+#sFind:empty{display:none}
+/* 4. A read you do not own: neutral, not a red "wish" */
+.own.read #ownNo[aria-pressed="true"]{background:var(--ink);color:var(--surface)}
+.own.read #ownNo svg{display:none}
+
+/* 5. Gift list: compact share panel once the link exists */
+.giftmore{display:flex;flex-direction:column;gap:12px}
+.giftmore summary{cursor:pointer;font-size:14px;font-weight:700;color:var(--muted);padding:4px 0}
+.giftmore[open] summary{margin-bottom:10px}
+.giftmore > .field,.giftmore > .acts{margin-top:10px}
+.giftpanel.compact{flex-direction:row;flex-wrap:wrap;align-items:center;padding:12px 14px;gap:10px}
+.giftpanel.compact .top{flex:1 1 auto}
+.giftpanel.compact #shareGifts{flex:none;min-height:44px;padding:0 16px}
+.giftpanel.compact .giftmore{flex:1 1 100%}
+
+/* 9. The + sits in the middle of the tab bar: it no longer covers content */
+.fab.intab{position:relative;right:auto;bottom:auto;z-index:1;flex:none;width:62px;height:62px;margin:-26px 6px 0;align-self:flex-start}
+
+/* 8. Reads: one shelf per year, titles on up to two lines */
+.shelves{display:flex;flex-direction:column;gap:6px}
+.shelf-year{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:10px 2px 0;font-size:20px}
+.shelf-year span{font-family:var(--body);font-size:13px;font-weight:600;color:var(--muted)}
+.spine{white-space:normal;line-height:1.08;font-size:12px;padding:8px 3px;overflow:hidden;align-items:flex-start;justify-content:flex-start}

@@ -46,7 +46,10 @@ const ago = ms => { if (!ms) return ''; const d = Math.floor((Date.now() - ms) /
   if (d < 1) return 'Ajouté aujourd’hui'; if (d < 7) return `Ajouté il y a ${d} j`;
   if (d < 60) return `Ajouté il y a ${Math.floor(d / 7)} sem.`; return `Ajouté il y a ${Math.floor(d / 30)} mois`; };
 
-const state = { items: [], giftOpen: new Set(), ready: false, view: 'collection', filter: 'all', q: '', shelf: 'termine', colFilter: 'all', cq: '', envTab: 'buy', addTo: 'collection',
+// Small display preferences kept on this phone only (list or grid, sort order).
+const pref = (k, d) => { try { return localStorage.getItem('mapile-' + k) || d; } catch (e) { return d; } };
+const setPref = (k, v) => { try { localStorage.setItem('mapile-' + k, v); } catch (e) {} };
+const state = { items: [], giftOpen: new Set(), colView: pref('colView', 'grid'), colSort: pref('colSort', 'recent'), ready: false, view: 'collection', filter: 'all', q: '', shelf: 'termine', colFilter: 'all', cq: '', envTab: 'buy', addTo: 'collection',
   openId: null, identifying: new Set(), idNote: {}, previews: {}, coverBusy: new Set(), coverTried: {}, camTarget: null, delArmed: false, accountOpen: false, catalogOpen: false };
 let store = null, sb = null, user = null;
 const pendingNew = new Map();
@@ -139,7 +142,8 @@ function coverHTML(it, small){
   const T = TYPES[it.type] || TYPES.livre;
   const style = `--c:${T.c};--t:${T.t}`;
   const src = it.photo || state.previews[it.id];
-  if (src) return `<span class="cover photo" style="${style}"><img src="${esc(src)}" alt="" loading="lazy"><span class="tag">${T.label}</span></span>`;
+  // Book covers fill the card; Lego boxes, game boxes and objects are shown whole (they are wide or square).
+  if (src) return `<span class="cover photo${isBook(it) ? '' : ' fit'}" style="${style}"><img src="${esc(src)}" alt="" loading="lazy"><span class="tag">${T.label}</span></span>`;
   return `<span class="cover m-${esc(it.type)}" style="${style}"><span class="tag">${T.label}${it.detail ? ' · ' + esc(it.detail) : ''}</span>${small ? '' : `<span class="ttl">${esc(titleOf(it))}</span>`}</span>`;
 }
 
@@ -183,14 +187,25 @@ function renderCollection(){
     (n('livre') + n('bd')) && `${n('livre') + n('bd')} livre${n('livre') + n('bd') > 1 ? 's' : ''} et BD`, n('objet') && `${n('objet')} objet${n('objet') > 1 ? 's' : ''}`].filter(Boolean);
   $('colSub').textContent = !state.ready ? 'Chargement…' : parts.length ? parts.join(' · ') : 'Rien pour l’instant';
   if (state.colFilter === 'parti' && !gone.length) state.colFilter = 'all';
+  if (!['all', 'parti'].includes(state.colFilter) && !n(state.colFilter)) state.colFilter = 'all';
   const chips = [['all', 'Tout', owned.length], ...['lego', 'jeu', 'livre', 'bd', 'objet'].map(k => [k, TYPES[k].plural, n(k)])];
   if (gone.length) chips.push(['parti', 'Plus à moi', gone.length]);
-  $('colChips').innerHTML = chips.map(([k, l, c]) => `<button type="button" class="chip" data-cfilter="${k}" aria-pressed="${state.colFilter === k}">${l} ${c}</button>`).join('');
+  // Types you have none of are not offered as filters (the active one stays, so you can leave it).
+  $('colChips').innerHTML = chips.filter(([k, , c]) => k === 'all' || c > 0 || state.colFilter === k).map(([k, l, c]) => `<button type="button" class="chip" data-cfilter="${k}" aria-pressed="${state.colFilter === k}">${l} ${c}</button>`).join('');
   const q = state.cq;
   const base = state.colFilter === 'parti' ? gone : owned.filter(i => state.colFilter === 'all' || i.type === state.colFilter);
-  const list = base.filter(i => matchesSearch(i, q))
-    .sort((a, b) => (b.ownedAt || b.createdAt || 0) - (a.ownedAt || a.createdAt || 0));
+  const az = (a, b) => fold(titleOf(a)).localeCompare(fold(titleOf(b)), 'fr');
+  const SORTS = {
+    recent: (a, b) => (b.ownedAt || b.createdAt || 0) - (a.ownedAt || a.createdAt || 0),
+    az,
+    plays: (a, b) => (b.type === 'jeu') - (a.type === 'jeu') || (b.plays || 0) - (a.plays || 0) || az(a, b),
+    pieces: (a, b) => (b.type === 'lego') - (a.type === 'lego') || ((b.extra || {}).pieces || 0) - ((a.extra || {}).pieces || 0) || az(a, b),
+  };
+  const list = base.filter(i => matchesSearch(i, q)).sort(SORTS[state.colSort] || SORTS.recent);
+  $('colSort').value = state.colSort;
+  document.querySelectorAll('[data-cview]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.cview === state.colView)));
   const grid = $('colGrid');
+  grid.className = state.colView === 'list' ? 'clist' : 'grid';
   if (!state.ready) { grid.innerHTML = ''; return; }
   if (!list.length) {
     grid.innerHTML = owned.length
@@ -198,10 +213,23 @@ function renderCollection(){
       : `<div class="empty" style="grid-column:1/-1"><strong>Ta collection est vide</strong>Ajoute tes Lego, tes jeux, tes livres ou tes objets avec le bouton +. Une envie achetée ou reçue arrive aussi ici avec « Je l’ai ».<button type="button" class="btn sun" data-act="photo"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Ajouter à ma collection</button></div>`;
     return;
   }
+  const sub = it => state.identifying.has(it.id) ? '<span class="busy"><span class="spin"></span>Envoi de la photo…</span>' : state.coverBusy.has(it.id) ? '<span class="busy"><span class="spin"></span>Recherche en ligne…</span>' : esc(it.creator || (it.type === 'lego' && it.detail ? 'Set ' + it.detail : it.type === 'jeu' && it.extra && it.extra.players ? `${it.extra.players} joueurs` : ''));
+  // Compact list: about ten entries per screen, for big collections.
+  if (state.colView === 'list') {
+    grid.innerHTML = list.map(it => { const T = TYPES[it.type] || TYPES.livre, src = it.photo || state.previews[it.id];
+      // Lego: the state as badge, the pieces in the grey line, so nothing gets cut.
+      const pcs = it.type === 'lego' && it.extra && it.extra.pieces ? `${fmtN(it.extra.pieces)} pièces` : '';
+      const b = it.type === 'lego' && it.status !== 'parti' ? (it.cond ? COND[it.cond] : '') : badgeOf(it);
+      return `<button type="button" class="crow" data-open="${esc(it.id)}">
+        <span class="mini m-${esc(it.type)}${src && !isBook(it) ? ' fit' : ''}" style="--c:${T.c}">${src ? `<img src="${esc(src)}" alt="" loading="lazy">` : ''}</span>
+        <span class="meta"><span class="t">${esc(titleOf(it))}</span><span class="w">${T.label}${sub(it) ? ' · ' + sub(it) : ''}${pcs ? ' · ' + pcs : ''}</span></span>
+        ${b ? `<span class="badge${it.type === 'lego' && it.cond === 'boite' ? ' hot' : ''}">${esc(b)}</span>` : ''}</button>`; }).join('');
+    return;
+  }
   grid.innerHTML = list.map(it => { const b = badgeOf(it); return `<button type="button" class="card" data-open="${esc(it.id)}">
       ${coverHTML(it)}
       <span class="meta"><span class="t">${esc(titleOf(it))}</span>
-      <span class="w">${state.identifying.has(it.id) ? '<span class="busy"><span class="spin"></span>Envoi de la photo…</span>' : state.coverBusy.has(it.id) ? '<span class="busy"><span class="spin"></span>Recherche en ligne…</span>' : esc(it.creator || (it.type === 'lego' && it.detail ? 'Set ' + it.detail : it.type === 'jeu' && it.extra && it.extra.players ? `${it.extra.players} joueurs` : ''))}</span></span>
+      <span class="w">${sub(it)}</span></span>
       ${b ? `<span class="badge${it.type === 'lego' && it.cond === 'boite' ? ' hot' : ''}">${esc(b)}</span>` : ''}
     </button>`; }).join('');
 }
@@ -212,7 +240,8 @@ function renderPile(){
   $('pileSub').textContent = !state.ready ? 'Chargement…' :
     `${pile.length} à acheter · ${gifts} dans la liste cadeaux`;
   const counts = {all: pile.length}; for (const k in TYPES) counts[k] = pile.filter(i => i.type === k).length;
-  $('chips').innerHTML = [['all','Tout'], ...Object.keys(TYPES).map(k => [k, TYPES[k].plural])]
+  if (state.filter !== 'all' && !counts[state.filter]) state.filter = 'all';
+  $('chips').innerHTML = [['all','Tout'], ...Object.keys(TYPES).map(k => [k, TYPES[k].plural])].filter(([k]) => k === 'all' || counts[k] > 0)
     .map(([k, l]) => `<button type="button" class="chip" data-filter="${k}" aria-pressed="${state.filter === k}">${l} ${counts[k]}</button>`).join('');
   const q = state.q;
   const list = pile.filter(i => (state.filter === 'all' || i.type === state.filter) && matchesSearch(i, q))
@@ -275,20 +304,45 @@ function renderShelf(){
   const list = state.items.filter(i => i.status === state.shelf).sort((a, b) => doneAt(a) - doneAt(b));
   const shelf = $('shelf');
   if (!list.length) { shelf.innerHTML = `<p class="shelf-empty">${state.ready ? 'Rien sur cette étagère pour l’instant.' : 'Chargement…'}</p>`; $('shelfStat').hidden = true; return; }
-  shelf.innerHTML = list.map(it => {
-    const T = TYPES[it.type] || TYPES.livre, h = hash(it.id);
-    const style = `--c:${T.c};--t:${T.t}`;
-    if (T.shape === 'spine') return `<span class="slot"><button type="button" class="spine m-${esc(it.type)}" data-open="${esc(it.id)}" style="${style};width:${30 + h % 16}px;height:${112 + h % 38}px">${esc(titleOf(it))}</button></span>`;
-    return `<span class="slot"><button type="button" class="box m-${esc(it.type)}" data-open="${esc(it.id)}" style="${style};width:${88 + h % 28}px;height:${64 + h % 44}px"><span class="tag">${T.label}</span>${esc(titleOf(it))}</button></span>`;
+  // One shelf per year, most recent year first; on each shelf, books in the order they were read.
+  const spine = it => {
+    const T = TYPES[it.type] || TYPES.livre, h = hash(it.id), style = `--c:${T.c};--t:${T.t}`, t = titleOf(it);
+    if (T.shape === 'spine') return `<span class="slot"><button type="button" class="spine m-${esc(it.type)}" data-open="${esc(it.id)}" title="${esc(t)}" style="${style};width:${t.length > 16 ? 40 + h % 8 : 30 + h % 12}px;height:${Math.min(150, 112 + h % 24 + Math.max(0, t.length - 14) * 2)}px">${esc(t)}</button></span>`;
+    return `<span class="slot"><button type="button" class="box m-${esc(it.type)}" data-open="${esc(it.id)}" style="${style};width:${88 + h % 28}px;height:${64 + h % 44}px"><span class="tag">${T.label}</span>${esc(t)}</button></span>`;
+  };
+  const years = new Map();
+  for (const it of list) { const y = doneAt(it) ? new Date(doneAt(it)).getFullYear() : 0; if (!years.has(y)) years.set(y, []); years.get(y).push(it); }
+  shelf.innerHTML = [...years.keys()].sort((a, b) => b - a).map(y => {
+    const items = years.get(y);
+    const by = Object.keys(TYPES).map(k => [k, items.filter(i => i.type === k).length]).filter(x => x[1]).map(([k, n]) => `${n} ${n > 1 ? TYPES[k].plural.toLowerCase() : TYPES[k].label.toLowerCase()}`);
+    return `<h2 class="shelf-year">${y || 'Sans date'}<span>${esc(by.join(', '))}</span></h2><div class="shelf">${items.map(spine).join('')}</div>`;
   }).join('');
-  const year = new Date().getFullYear();
-  const thisYear = list.filter(i => new Date(doneAt(i)).getFullYear() === year);
-  const by = Object.keys(TYPES).map(k => [k, thisYear.filter(i => i.type === k).length]).filter(x => x[1]).map(([k, n]) => `${n} ${n > 1 ? TYPES[k].plural.toLowerCase() : TYPES[k].label.toLowerCase()}`);
-  $('shelfStat').innerHTML = `<strong>${thisYear.length} en ${year}</strong>${by.length ? ' · ' + esc(by.join(', ')) : ''}`;
-  $('shelfStat').hidden = false;
+  $('shelfStat').hidden = true;
 }
 
 /* ---------- fiche (sheet) ---------- */
+// What the sheet shows at a glance, as pills: the useful facts of each kind of thing.
+function factsOf(it){
+  const x = it.extra || {}, f = [];
+  if (it.type === 'lego') { if (x.pieces) f.push(`${fmtN(x.pieces)} pièces`); if (legoNum(it)) f.push(`Set ${esc(legoNum(it))}`); if (x.theme) f.push(esc(x.theme)); if (x.year || it.pubYear) f.push(x.year || it.pubYear); }
+  else if (it.type === 'jeu') { if (x.players) f.push(`${esc(x.players)} joueurs`); if (x.time) f.push(`${esc(x.time)} min`); if (x.age) f.push(`dès ${+x.age} ans`); if (x.publisher) f.push(`éd. ${esc(x.publisher)}`); if (it.pubYear) f.push(it.pubYear); }
+  else if (isBook(it)) { if (it.pages) f.push(`${it.pages} pages`); if (it.genre && GENRES[it.genre]) f.push(GENRES[it.genre]); if (it.pubYear) f.push(`paru en ${it.pubYear}`); if (it.publisher) f.push(esc(it.publisher)); if (it.detail) f.push(esc(it.detail)); }
+  else if (it.detail) f.push(esc(it.detail));
+  return f;
+}
+const MOIS_L = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
+// The rest of the card in reading mode: date read, price, note and link. Editing is behind "Modifier la fiche".
+function viewOf(it){
+  const out = [], x = it.extra || {};
+  if (SHELVES.includes(it.status) && it.doneAt) {
+    const d = new Date(it.doneAt), verb = { termine: 'Lu', telecharge: 'Téléchargé', abandonne: 'Abandonné' }[it.status];
+    out.push(`<p class="v-line"><span class="v-lbl">${verb}</span>le ${d.getDate()} ${MOIS_L[d.getMonth()]} ${d.getFullYear()}</p>`);
+  }
+  if (it.price != null) out.push(`<p class="v-line"><span class="v-lbl">${it.owned ? 'Prix payé' : 'Prix'}</span>${euros(it.price)}</p>`);
+  if ((it.note || '').trim()) out.push(`<p class="d-note"><span class="d-lbl">${it.status === 'cadeau' && !it.owned ? 'Note (visible par tes proches)' : 'Note'}</span>${esc(it.note.trim())}</p>`);
+  if (/^https?:\/\//.test(x.url || '')) out.push(`<a class="btn d-link" href="${esc(x.url)}" target="_blank" rel="noopener">Voir la page${x.site ? ' sur ' + esc(x.site) : ''}</a>`);
+  return out.join('');
+}
 const find = id => state.items.find(i => i.id === id);
 function openSheet(id){
   state.openId = id; state.delArmed = false; state.catalogOpen = state.accountOpen = state.gameSearchOpen = state.linkOpen = state.addOpen = false;
@@ -299,13 +353,19 @@ function openSheet(id){
       <button type="button" class="iconbtn" id="sClose" aria-label="Fermer la fiche"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
     <div class="hero"><span id="sCover"></span>
       <div class="hero-txt"><h2 id="sheetTitle"></h2><p id="sCreator"></p>
-      <button type="button" class="link" id="sPhoto" style="align-self:flex-start;padding:6px 0">${it.photo ? 'Changer la photo' : 'Ajouter une photo'}</button></div></div>
+      <button type="button" class="link" id="sPhoto" style="align-self:flex-start;padding:6px 0">${it.photo ? 'Changer la photo' : 'Ajouter une photo'}</button><span id="sFind"></span></div></div>
+    <ul class="facts" id="sFacts" aria-label="En bref"></ul>
     <div class="own" role="group" aria-label="Est-ce que je l’ai ?">
-      <button type="button" data-own="0" id="ownNo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>Envie</button>
+      <button type="button" data-own="0" id="ownNo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg><span id="ownNoL">Envie</span></button>
       <button type="button" data-own="1" id="ownYes"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>Je l’ai</button>
     </div>
-    <p class="idline" id="sId" aria-live="polite"></p>
+    <p class="idline" id="sBusy" aria-live="polite" hidden></p>
     <div id="sExtra" class="extra"></div>
+    <div id="sView" class="view"></div>
+    <details class="srcinfo" id="sSrcBox" hidden><summary>Image trouvée en ligne</summary><p class="idline" id="sId"></p></details>
+    <button type="button" class="btn editbtn" id="sEdit" aria-expanded="false" aria-controls="sForm"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg><span>Modifier la fiche</span></button>
+    <div id="sForm" class="sform">
+    <div class="field" id="fDoneRow" hidden><label for="fDone" id="lDone">Lu le</label><input id="fDone" type="date" value="${it.doneAt ? new Date(it.doneAt - new Date(it.doneAt).getTimezoneOffset() * 60000).toISOString().slice(0, 10) : ''}"></div>
     <div class="field"><label for="fTitle">Titre</label><input id="fTitle" autocomplete="off" value="${esc(it.title)}" placeholder="Titre"></div>
     <div class="two">
       <div class="field"><label for="fCreator">Auteur, éditeur ou marque</label><input id="fCreator" autocomplete="off" value="${esc(it.creator)}"></div>
@@ -323,10 +383,13 @@ function openSheet(id){
     <div class="field"><span class="flabel" id="lType">Type</span>
       <div class="chips" role="group" aria-labelledby="lType" id="fType">${T.map(k => `<button type="button" class="chip" data-type="${k}" aria-pressed="${it.type === k}">${TYPES[k].label}</button>`).join('')}</div></div>
     <div class="field"><label for="fNote">Note</label><textarea id="fNote" rows="2" placeholder="Conseillé par…, prix vu, édition…">${esc(it.note)}</textarea></div>
+    </div>
     <div class="next"><h2>Et maintenant ?</h2><div id="sMoves" style="display:flex;flex-direction:column;gap:12px"></div></div>
     <div class="danger" id="sDanger"></div>`;
   $('sheetWrap').hidden = false;
   document.body.style.overflow = 'hidden';
+  // A new entry (no title yet) opens ready to type; an existing one opens as a card to read.
+  state.editOpen = !(it.title || '').trim();
   refreshSheet();
   $('sClose').focus({preventScroll: true});
 }
@@ -351,24 +414,38 @@ function refreshSheet(){
   const pillKey = it.owned ? (isBook(it) && SHELVES.includes(it.status) ? it.status : 'collection') : it.status;
   $('sPill').innerHTML = `${svg(pillKey, 16, ICOLOR[pillKey])} ${it.owned && pillKey !== 'collection' ? `${STATUS[pillKey]} · dans ma collection` : STATUS[pillKey] || ''}`;
   $('ownNo').setAttribute('aria-pressed', String(!it.owned)); $('ownYes').setAttribute('aria-pressed', String(!!it.owned));
+  // A finished, downloaded or dropped read that you do not own is not a wish: neutral wording.
+  const reading = SHELVES.includes(it.status);
+  $('ownNoL').textContent = reading ? 'Pas à moi' : 'Envie';
+  document.querySelector('.own').classList.toggle('read', reading);
+  $('sFacts').innerHTML = factsOf(it).map(f => `<li>${f}</li>`).join(''); $('sFacts').hidden = !$('sFacts').innerHTML;
+  $('sView').innerHTML = viewOf(it); $('sView').hidden = !$('sView').innerHTML;
+  $('sForm').hidden = !state.editOpen;
+  $('sEdit').setAttribute('aria-expanded', String(!!state.editOpen));
+  $('sEdit').querySelector('span').textContent = state.editOpen ? 'Fermer la modification' : 'Modifier la fiche';
+  $('fDoneRow').hidden = !reading;
+  if (document.activeElement !== $('fDone')) $('fDone').value = it.doneAt ? new Date(it.doneAt - new Date(it.doneAt).getTimezoneOffset() * 60000).toISOString().slice(0, 10) : '';
+  $('lDone').textContent = { termine: 'Lu le', telecharge: 'Téléchargé le', abandonne: 'Abandonné le' }[it.status] || 'Date';
   const [dl, dph] = DETAIL_LABEL[it.type] || DETAIL_LABEL.objet;
   $('lDetail').textContent = dl; $('fDetail').placeholder = dph; $('fDetail').inputMode = it.type === 'lego' ? 'numeric' : 'text';
   const chipRow = (label, attr, map, cur) => `<div class="field"><span class="flabel">${label}</span><div class="chips" role="group" aria-label="${label}">${Object.entries(map).map(([k, l]) => `<button type="button" class="chip" ${attr}="${k}" aria-pressed="${cur === k}">${l}</button>`).join('')}</div></div>`;
   $('sExtra').innerHTML = !it.owned ? '' :
-    it.type === 'lego' ? chipRow('État', 'data-cond', COND, it.cond) + (it.extra && it.extra.pieces ? `<p class="sub">${fmtN(it.extra.pieces)} pièces${it.extra.theme ? ' · ' + esc(it.extra.theme) : ''}${it.extra.year ? ' · ' + it.extra.year : ''}</p>` : '')
+    it.type === 'lego' ? chipRow('État', 'data-cond', COND, it.cond)
     : it.type === 'jeu' ? `<div class="field"><span class="flabel" id="lPlays">Parties jouées</span><div class="plays" role="group" aria-labelledby="lPlays"><button type="button" class="iconbtn" data-plays="-1" aria-label="Une partie de moins"${it.plays ? '' : ' disabled'}>−</button><output aria-live="polite">${it.plays || 0}</output><button type="button" class="iconbtn" data-plays="1" aria-label="Une partie de plus">+</button></div></div>`
-      + (it.extra && (it.extra.players || it.extra.time || it.extra.publisher) ? `<p class="sub">${[it.extra.players && `${esc(it.extra.players)} joueurs`, it.extra.time && `${esc(it.extra.time)} min`, it.extra.age && `dès ${+it.extra.age} ans`, it.extra.publisher && `éd. ${esc(it.extra.publisher)}`].filter(Boolean).join(' · ')}</p>` : '')
     : isBook(it) ? chipRow('Format', 'data-format', FORMAT, it.format) : '';
   $('sExtra').hidden = !$('sExtra').innerHTML;
   $('sPhoto').textContent = shown ? 'Changer la photo' : 'Ajouter une photo';
   const busy = state.identifying.has(it.id) ? 'Envoi de la photo…' : state.coverBusy.has(it.id) ? 'Recherche de couverture…' : '';
   const canCover = !shown && (it.type === 'livre' || it.type === 'bd' || it.type === 'jeu');
   const fromWeb = it.photo && it.coverFrom && it.coverFrom !== 'none';
-  $('sId').innerHTML = busy ? `<span class="busy"><span class="spin"></span>${busy}</span>`
-    : esc(state.idNote[it.id] || (fromWeb ? `Image trouvée en ligne (${({googlebooks: 'Google Books', rebrickable: 'catalogue Rebrickable', bgg: 'BoardGameGeek', link: 'sur la page du produit'})[it.coverFrom] || 'Open Library'}).` : ''))
-      + (it.coverFrom === 'bgg' && it.extra && it.extra.bgg ? ` <a class="link inl" href="https://boardgamegeek.com/boardgame/${+it.extra.bgg}" target="_blank" rel="noopener">Voir sur BoardGameGeek</a>` : '')
-      + (canCover ? ` <button type="button" class="link" data-act="cover" style="padding:4px 0">${it.type === 'jeu' ? 'Chercher une image' : 'Chercher une couverture'}</button>` : '')
-      + (fromWeb ? ' <button type="button" class="link" data-act="uncover" style="padding:4px 0">Pas la bonne ? Retirer</button>' : '');
+  $('sBusy').innerHTML = busy ? `<span class="busy"><span class="spin"></span>${busy}</span>` : esc(state.idNote[it.id] || '');
+  $('sBusy').hidden = !$('sBusy').innerHTML;
+  const SRC = {googlebooks: 'Google Books', rebrickable: 'catalogue Rebrickable', bgg: 'BoardGameGeek', link: 'la page du produit'};
+  $('sId').innerHTML = !fromWeb ? '' : esc(`Image trouvée en ligne (${SRC[it.coverFrom] || 'Open Library'}).`)
+    + (it.coverFrom === 'bgg' && it.extra && it.extra.bgg ? ` <a class="link inl" href="https://boardgamegeek.com/boardgame/${+it.extra.bgg}" target="_blank" rel="noopener">Voir sur BoardGameGeek</a>` : '')
+    + ' <button type="button" class="link" data-act="uncover" style="padding:4px 0">Pas la bonne ? Retirer</button>';
+  $('sFind').innerHTML = canCover && !busy ? `<button type="button" class="link" data-act="cover" style="padding:4px 0">${it.type === 'jeu' ? 'Chercher une image en ligne' : 'Chercher une couverture en ligne'}</button>` : '';
+  $('sSrcBox').hidden = !$('sId').innerHTML.trim();
   document.querySelectorAll('#fType .chip').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.type === it.type)));
   $('fBookRow').hidden = !isBook(it);
   $('fPriceRow').querySelector('label').textContent = it.owned ? 'Prix payé (€)' : 'Prix (€)';
@@ -410,20 +487,22 @@ function formPatch(){
   if (!state.openId || !$('fTitle')) return {};
   const pg = parseInt($('fPages').value, 10);
   const cur = find(state.openId), ex = { ...((cur && cur.extra) || {}) }, link = typedLink();
+  const dv = $('fDone') && !$('fDone').closest('[hidden]') ? $('fDone').value : '';
+  const done = dv ? new Date(dv + 'T12:00:00').getTime() : (cur && cur.doneAt) || null;
   if (link === '') { delete ex.url; delete ex.site; }
   else if (link && link !== ex.url) { ex.url = link; ex.site = new URL(link).hostname.replace(/^www\./, ''); }
   return { title: $('fTitle').value.trim().slice(0, 200), creator: $('fCreator').value.trim().slice(0, 200),
     detail: $('fDetail').value.trim().slice(0, 80), note: $('fNote').value.slice(0, 2000),
     pages: pg > 0 && pg <= 20000 ? pg : null, genre: GENRES[$('fGenre').value] ? $('fGenre').value : null,
     price: (() => { const v = parseFloat(String($('fPrice').value).replace(/\s|€/g, '').replace(',', '.')); return v >= 0 && v <= 100000 ? Math.round(v * 100) / 100 : null; })(),
-    extra: ex };
+    extra: ex, doneAt: done };
 }
 function scheduleSave(){ clearTimeout(saveTimer); saveTimer = setTimeout(flushSave, 600); }
 function flushSave(){
   clearTimeout(saveTimer); saveTimer = null;
   const it = state.openId && find(state.openId); if (!it || !$('fTitle')) return;
   const p = formPatch();
-  if (['title','creator','detail','note','pages','genre','price'].every(k => String(it[k] ?? '') === String(p[k] ?? '')) && ((it.extra && it.extra.url) || '') === (p.extra.url || '')) return;
+  if (['title','creator','detail','note','pages','genre','price'].every(k => String(it[k] ?? '') === String(p[k] ?? '')) && ((it.extra && it.extra.url) || '') === (p.extra.url || '') && (it.doneAt || null) === (p.doneAt || null)) return;
   const next = {...it, ...p, updatedAt: Date.now()};
   Object.assign(it, p);
   put(it.id, next);
@@ -1136,6 +1215,7 @@ $('grBox').addEventListener('click', e => { const b = e.target.closest('[data-gr
 /* ---------- events ---------- */
 document.addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
+  if (t.id === 'sEdit') { if (state.editOpen) flushSave(); state.editOpen = !state.editOpen; refreshSheet(); if (state.editOpen) setTimeout(() => $('fTitle') && $('fTitle').focus({preventScroll: true}), 30); return; }
   if (t.dataset.gtog) { const id = t.dataset.gtog; state.giftOpen.has(id) ? state.giftOpen.delete(id) : state.giftOpen.add(id); renderGifts(); return; }
   if (t.dataset.open) { openSheet(t.dataset.open); return; }
   if (t.dataset.go) { setView(t.dataset.go); return; }
@@ -1218,9 +1298,12 @@ document.addEventListener('click', e => {
 addClear(document);
 new MutationObserver(() => addClear(document)).observe(document.body, { childList: true, subtree: true });
 $('cq').oninput = e => { state.cq = e.target.value; renderCollection(); };
+$('colSort').onchange = e => { state.colSort = e.target.value; setPref('colSort', state.colSort); renderCollection(); };
+document.querySelector('.viewtog').onclick = e => { const b = e.target.closest('[data-cview]'); if (!b) return; state.colView = b.dataset.cview; setPref('colView', state.colView); renderCollection(); };
 $('sheetWrap').addEventListener('click', e => { if (e.target === $('sheetWrap')) closeSheet(); });
 $('sheet').addEventListener('change', e => { if (e.target.id === 'fDetail' && state.openId) { const it = find(state.openId); if (it && it.type === 'lego') { flushSave(); legoEnrich(state.openId); } } });
 $('sheet').addEventListener('input', e => { if (e.target.id === 'fLink') linkButton();
+  if (e.target.id === 'fDone') { scheduleSave(); return; }
   if (['fTitle','fCreator','fDetail','fNote','fPages','fGenre','fPrice','fLink'].includes(e.target.id)) { scheduleSave(); $('sheetTitle').textContent = $('fTitle').value.trim() || 'Nouvelle envie'; $('sCreator').textContent = $('fCreator').value; } });
 $('sheet').addEventListener('click', e => { if (e.target.closest('#sClose')) closeSheet(); if (e.target.closest('#sPhoto')) { flushSave(); state.camTarget = state.openId; $('lib').click(); } });
 let lbReturn = null;
@@ -1239,8 +1322,14 @@ $('copyGifts').onclick = () => {
 let giftLink = null, giftLinkArmed = false;
 const newToken = () => { const a = new Uint8Array(18); crypto.getRandomValues(a); return btoa(String.fromCharCode(...a)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 const giftUrl = t => new URL('cadeaux.html#' + t, location.href.split('#')[0]).href;
+let giftLinkSeen = null;
 function renderGiftLink(){
   $('shareLabel').textContent = giftLink ? 'Partager le lien' : 'Créer le lien de partage';
+  // Once the list is shared, the panel shrinks to its share button; the settings fold away.
+  const linked = !!giftLink;
+  $('giftIntro').hidden = linked; $('giftLinkInfo').hidden = linked;
+  $('giftPanel').classList.toggle('compact', linked);
+  if (giftLinkSeen !== linked) { $('giftMore').open = !linked; giftLinkSeen = linked; }
   if (document.activeElement !== $('giftTitle')) $('giftTitle').value = giftLink ? giftLink.title : '';
   $('newGiftLink').hidden = !giftLink;
   $('newGiftLink').textContent = giftLinkArmed ? 'Confirmer : l’ancien lien ne marchera plus' : 'Changer le lien';
@@ -1981,6 +2070,11 @@ function openAccount(){
       <p class="sub">Cherche en ligne ce qui manque : couverture, pages, année et genre des livres et BD, image des jeux (BoardGameGeek).</p>
       <div class="acts"><button type="button" class="btn" data-acc="covers">Compléter mes fiches</button></div>
     </div>
+    <div class="panel">
+      <h2>Importer</h2>
+      <p class="sub">Reprends tes données d’autres apps. Un nouvel import met à jour les fiches déjà importées, sans doublon.</p>
+      <div class="acts"><button type="button" class="btn" data-acc="ml">Jeux Myludo</button><button type="button" class="btn" data-acc="gr">Lectures Goodreads</button></div>
+    </div>
     <p id="accMsg" aria-live="polite"></p>
     <button type="button" class="link" data-acc="logout" style="align-self:flex-start">Se déconnecter</button>`;
   $('sheetWrap').hidden = false; document.body.style.overflow = 'hidden';
@@ -2027,6 +2121,12 @@ $('sheet').addEventListener('click', e => {
   const b = e.target.closest('[data-acc]'); if (!b) return;
   if (b.dataset.acc === 'export') exportBackup();
   else if (b.dataset.acc === 'import') { if (!importing) $('backupFile').click(); }
+  // Imports used to sit at the bottom of Collection and Lectures; their progress still shows there.
+  else if (b.dataset.acc === 'ml' || b.dataset.acc === 'gr') {
+    const ml = b.dataset.acc === 'ml';
+    closeSheet(); setView(ml ? 'collection' : 'lectures');
+    $(ml ? 'mlFile' : 'grFile').click();
+  }
   else if (b.dataset.acc === 'covers') fillDetails();
   else if (b.dataset.acc === 'logout') { try { localStorage.removeItem(CACHE_KEY); } catch (err) {} sb.auth.signOut().finally(() => location.reload()); }
 });
