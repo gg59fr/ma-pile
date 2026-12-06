@@ -449,3 +449,10 @@ button.pub-tog{cursor:pointer}
 .shelf-year{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:10px 2px 0;font-size:20px}
 .shelf-year span{font-family:var(--body);font-size:13px;font-weight:600;color:var(--muted)}
 .spine{white-space:normal;line-height:1.08;font-size:12px;padding:8px 3px;overflow:hidden;align-items:flex-start;justify-content:flex-start}
+
+/* Finishing touches: camera dot on the sheet cover, quiet "never played" badge */
+.hcover{position:relative;flex:none}
+.camdot{position:absolute;right:-10px;bottom:-8px;z-index:2;width:44px;height:44px;border-radius:50%;border:2px solid var(--line);background:var(--surface);color:var(--ink);box-shadow:2px 2px 0 var(--shadow);display:flex;align-items:center;justify-content:center;cursor:pointer}
+.camdot:active{transform:translate(1px,1px);box-shadow:1px 1px 0 var(--shadow)}
+.badge.quiet{background:transparent;border-style:dashed;color:var(--muted);font-weight:600}
+.hero{gap:26px}

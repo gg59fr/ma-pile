@@ -185,7 +185,8 @@ function renderCollection(){
   const pieces = owned.filter(i => i.type === 'lego').reduce((t, i) => t + ((i.extra && i.extra.pieces) || 0), 0);
   const parts = [n('lego') && `${n('lego')} Lego${pieces ? ` · ${fmtN(pieces)} pièces` : ''}`, n('jeu') && `${n('jeu')} jeu${n('jeu') > 1 ? 'x' : ''}`,
     (n('livre') + n('bd')) && `${n('livre') + n('bd')} livre${n('livre') + n('bd') > 1 ? 's' : ''} et BD`, n('objet') && `${n('objet')} objet${n('objet') > 1 ? 's' : ''}`].filter(Boolean);
-  $('colSub').textContent = !state.ready ? 'Chargement…' : parts.length ? parts.join(' · ') : 'Rien pour l’instant';
+  // One strong line: how much you own, and the Lego pieces (the filters below already count each type).
+  $('colSub').textContent = !state.ready ? 'Chargement…' : owned.length ? `${fmtN(owned.length)} dans ta collection${pieces ? ` · ${fmtN(pieces)} pièces Lego` : ''}` : 'Rien pour l’instant';
   if (state.colFilter === 'parti' && !gone.length) state.colFilter = 'all';
   if (!['all', 'parti'].includes(state.colFilter) && !n(state.colFilter)) state.colFilter = 'all';
   const chips = [['all', 'Tout', owned.length], ...['lego', 'jeu', 'livre', 'bd', 'objet'].map(k => [k, TYPES[k].plural, n(k)])];
@@ -223,14 +224,14 @@ function renderCollection(){
       return `<button type="button" class="crow" data-open="${esc(it.id)}">
         <span class="mini m-${esc(it.type)}${src && !isBook(it) ? ' fit' : ''}" style="--c:${T.c}">${src ? `<img src="${esc(src)}" alt="" loading="lazy">` : ''}</span>
         <span class="meta"><span class="t">${esc(titleOf(it))}</span><span class="w">${T.label}${sub(it) ? ' · ' + sub(it) : ''}${pcs ? ' · ' + pcs : ''}</span></span>
-        ${b ? `<span class="badge${it.type === 'lego' && it.cond === 'boite' ? ' hot' : ''}">${esc(b)}</span>` : ''}</button>`; }).join('');
+        ${b ? `<span class="badge${it.type === 'lego' && it.cond === 'boite' ? ' hot' : it.type === 'jeu' && !it.plays && it.status !== 'parti' ? ' quiet' : ''}">${esc(b)}</span>` : ''}</button>`; }).join('');
     return;
   }
   grid.innerHTML = list.map(it => { const b = badgeOf(it); return `<button type="button" class="card" data-open="${esc(it.id)}">
       ${coverHTML(it)}
       <span class="meta"><span class="t">${esc(titleOf(it))}</span>
       <span class="w">${sub(it)}</span></span>
-      ${b ? `<span class="badge${it.type === 'lego' && it.cond === 'boite' ? ' hot' : ''}">${esc(b)}</span>` : ''}
+      ${b ? `<span class="badge${it.type === 'lego' && it.cond === 'boite' ? ' hot' : it.type === 'jeu' && !it.plays && it.status !== 'parti' ? ' quiet' : ''}">${esc(b)}</span>` : ''}
     </button>`; }).join('');
 }
 
@@ -351,9 +352,9 @@ function openSheet(id){
   $('sheet').innerHTML = `
     <div class="sheet-bar"><span class="pill" id="sPill"></span>
       <button type="button" class="iconbtn" id="sClose" aria-label="Fermer la fiche"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
-    <div class="hero"><span id="sCover"></span>
-      <div class="hero-txt"><h2 id="sheetTitle"></h2><p id="sCreator"></p>
-      <button type="button" class="link" id="sPhoto" style="align-self:flex-start;padding:6px 0">${it.photo ? 'Changer la photo' : 'Ajouter une photo'}</button><span id="sFind"></span></div></div>
+    <div class="hero"><div class="hcover"><span id="sCover"></span>
+        <button type="button" class="camdot" id="sPhoto" aria-label="${it.photo ? 'Changer la photo' : 'Ajouter une photo'}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.5" r="3.5"/></svg></button></div>
+      <div class="hero-txt"><h2 id="sheetTitle"></h2><p id="sCreator"></p><span id="sFind"></span></div></div>
     <ul class="facts" id="sFacts" aria-label="En bref"></ul>
     <div class="own" role="group" aria-label="Est-ce que je l’ai ?">
       <button type="button" data-own="0" id="ownNo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg><span id="ownNoL">Envie</span></button>
@@ -382,7 +383,7 @@ function openSheet(id){
     <div class="field" id="fPriceRow"><label for="fPrice">Prix payé (€)</label><input id="fPrice" type="text" inputmode="decimal" autocomplete="off" placeholder="—" value="${it.price != null ? String(it.price).replace('.', ',') : ''}"></div>
     <div class="field"><span class="flabel" id="lType">Type</span>
       <div class="chips" role="group" aria-labelledby="lType" id="fType">${T.map(k => `<button type="button" class="chip" data-type="${k}" aria-pressed="${it.type === k}">${TYPES[k].label}</button>`).join('')}</div></div>
-    <div class="field"><label for="fNote">Note</label><textarea id="fNote" rows="2" placeholder="Conseillé par…, prix vu, édition…">${esc(it.note)}</textarea></div>
+    <div class="field"><label for="fNote" id="lNote">Note</label><textarea id="fNote" rows="2" placeholder="Conseillé par…, prix vu, édition…">${esc(it.note)}</textarea></div>
     </div>
     <div class="next"><h2>Et maintenant ?</h2><div id="sMoves" style="display:flex;flex-direction:column;gap:12px"></div></div>
     <div class="danger" id="sDanger"></div>`;
@@ -424,6 +425,10 @@ function refreshSheet(){
   $('sEdit').setAttribute('aria-expanded', String(!!state.editOpen));
   $('sEdit').querySelector('span').textContent = state.editOpen ? 'Fermer la modification' : 'Modifier la fiche';
   $('fDoneRow').hidden = !reading;
+  // On the gift list the note is read by your guests: say so, and suggest what helps them.
+  const gift = it.status === 'cadeau' && !it.owned;
+  $('lNote').textContent = gift ? 'Note (visible par tes proches)' : 'Note';
+  $('fNote').placeholder = gift ? 'Taille, couleur, édition, où le trouver…' : 'Conseillé par…, prix vu, édition…';
   if (document.activeElement !== $('fDone')) $('fDone').value = it.doneAt ? new Date(it.doneAt - new Date(it.doneAt).getTimezoneOffset() * 60000).toISOString().slice(0, 10) : '';
   $('lDone').textContent = { termine: 'Lu le', telecharge: 'Téléchargé le', abandonne: 'Abandonné le' }[it.status] || 'Date';
   const [dl, dph] = DETAIL_LABEL[it.type] || DETAIL_LABEL.objet;
@@ -434,7 +439,7 @@ function refreshSheet(){
     : it.type === 'jeu' ? `<div class="field"><span class="flabel" id="lPlays">Parties jouées</span><div class="plays" role="group" aria-labelledby="lPlays"><button type="button" class="iconbtn" data-plays="-1" aria-label="Une partie de moins"${it.plays ? '' : ' disabled'}>−</button><output aria-live="polite">${it.plays || 0}</output><button type="button" class="iconbtn" data-plays="1" aria-label="Une partie de plus">+</button></div></div>`
     : isBook(it) ? chipRow('Format', 'data-format', FORMAT, it.format) : '';
   $('sExtra').hidden = !$('sExtra').innerHTML;
-  $('sPhoto').textContent = shown ? 'Changer la photo' : 'Ajouter une photo';
+  $('sPhoto').setAttribute('aria-label', shown ? 'Changer la photo' : 'Ajouter une photo');
   const busy = state.identifying.has(it.id) ? 'Envoi de la photo…' : state.coverBusy.has(it.id) ? 'Recherche de couverture…' : '';
   const canCover = !shown && (it.type === 'livre' || it.type === 'bd' || it.type === 'jeu');
   const fromWeb = it.photo && it.coverFrom && it.coverFrom !== 'none';
