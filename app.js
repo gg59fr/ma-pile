@@ -1616,7 +1616,7 @@ function renderCatalog(){
   list.innerHTML = cat.rows.map(l => {
     const it = mine.get(l.num);
     const act = it
-      ? `<button type="button" class="pill-btn ${it.owned ? 'own' : ''}" data-open="${esc(it.id)}">${it.owned ? 'Dans ma collection' : 'En envie'}</button>`
+      ? `<button type="button" class="pill-btn ${it.owned ? 'is-own' : ''}" data-open="${esc(it.id)}">${it.owned ? 'Dans ma collection' : 'En envie'}</button>`
       : `<button type="button" class="btn sun cat-own" data-cadd="${esc(l.set_num)}" data-cto="collection">Je l’ai</button><button type="button" class="iconbtn" data-cadd="${esc(l.set_num)}" data-cto="envie" aria-label="Ajouter ${esc(l.name)} à mes envies"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg></button>`;
     return `<li class="cat-row"><span class="mini" style="--c:var(--c-lego)">${l.img ? `<img src="${esc(legoThumb(l.img))}" alt="" loading="lazy">` : ''}</span>
       <span class="meta"><span class="t">${esc(l.name)}</span><span class="w">${esc(l.num)} · ${l.year || '—'}${l.pieces ? ` · ${fmtN(l.pieces)} pièces` : ''}</span></span>
@@ -1685,7 +1685,7 @@ function renderGameSearch(){
   list.innerHTML = gs.rows.map(g => {
     const it = mine.get(String(g.bgg));
     const act = it
-      ? `<button type="button" class="pill-btn ${it.owned ? 'own' : ''}" data-open="${esc(it.id)}">${it.owned ? 'Dans ma collection' : 'En envie'}</button>`
+      ? `<button type="button" class="pill-btn ${it.owned ? 'is-own' : ''}" data-open="${esc(it.id)}">${it.owned ? 'Dans ma collection' : 'En envie'}</button>`
       : `<button type="button" class="btn sun cat-own" data-gsadd="${g.bgg}" data-gsto="collection">Je l’ai</button><button type="button" class="iconbtn" data-gsadd="${g.bgg}" data-gsto="envie" aria-label="Ajouter ${esc(g.name)} à mes envies"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg></button>`;
     const bits = [g.fr ? `VF ${g.year || ''}`.trim() : g.year, g.publisher, g.players && `${g.players} j.`, g.time && `${g.time} min`, g.expansion && 'extension'].filter(Boolean).join(' · ');
     const other = g.mainName && normT(g.mainName) !== normT(g.name) ? `<span class="w">${esc(g.mainName)}</span>` : '';
@@ -1845,7 +1845,7 @@ async function bookLookup(q, isbn){
   return [...seen.values()].map((r, n) => [rank(r), n, r]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]).slice(0, 20);
 }
 function adMine(type, keyOf){ return new Map(state.items.filter(i => i.type === type || (type === 'livre' && i.type === 'bd')).map(i => [keyOf(i), i])); }
-function adPill(it){ return `<button type="button" class="pill-btn ${it.owned ? 'own' : ''}" data-open="${esc(it.id)}">${it.owned ? 'Dans ma collection' : it.status === 'cadeau' ? 'Liste cadeaux' : STATUS[it.status] || 'En envie'}</button>`; }
+function adPill(it){ return `<button type="button" class="pill-btn ${it.owned ? 'is-own' : ''}" data-open="${esc(it.id)}">${it.owned ? 'Dans ma collection' : it.status === 'cadeau' ? 'Liste cadeaux' : STATUS[it.status] || 'En envie'}</button>`; }
 const adBtn = (key, id) => `<button type="button" class="btn sun ad-add" data-adadd="${key}" data-adid="${esc(String(id))}" aria-label="Ajouter">Ajouter</button>`;
 function renderAdd(){
   const out = $('adOut'); if (!out) return;
